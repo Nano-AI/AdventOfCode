@@ -1,7 +1,0 @@
-{
-  "files.associations": {
-    "*.json": "jsonc",
-    "iostream": "cpp",
-    "string": "cpp"
-  }
-}

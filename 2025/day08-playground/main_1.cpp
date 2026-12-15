@@ -1,4 +1,4 @@
-#include "../../stdc++.h"
+#include <bits/stdc++.h>
 
 /*
 i built a kd tree but honestly this too complicated for an input file that's this small

@@ -1,0 +1,4 @@
+[
+  { "label": "aoc: test (example)", "command": "./aoc", "args": ["test", "$ZED_DIRNAME"], "cwd": "$ZED_WORKTREE_ROOT" },
+  { "label": "aoc: run (input)", "command": "./aoc", "args": ["run", "$ZED_DIRNAME"], "cwd": "$ZED_WORKTREE_ROOT" }
+]

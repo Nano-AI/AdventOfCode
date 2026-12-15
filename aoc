@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Advent of Code C++ runner.
+
+  ./aoc pull <year>                 scaffold every released day of <year> (titles + examples, inputs if AOC_SESSION is set)
+  ./aoc new  <year> <day> [title]   scaffold YEAR/dayNN-title/ (fetches input if AOC_SESSION is set)
+  ./aoc run  <year> <day> | <dir>   compile + run on input.txt
+  ./aoc test <year> <day> | <dir>   compile + run on example.txt, check against example.out if present
+"""
+import html, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+TEMPLATE = """#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+int main() {
+  ifstream in("input.txt");
+  vector<string> lines;
+  for (string s; getline(in, s);) lines.push_back(s);
+
+  ll p1 = 0, p2 = 0;
+
+  cout << p1 << "\\n" << p2 << "\\n";
+}
+"""
+
+tty = sys.stdout.isatty()
+def c(code, s): return f"\033[{code}m{s}\033[0m" if tty else str(s)
+bold, dim, red, green, cyan = (lambda s, k=k: c(k, s) for k in ("1", "2", "31", "32", "36"))
+
+def die(msg):
+    print(red(msg)); sys.exit(1)
+
+def slugify(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower().replace("'", "")).strip("-")
+
+def find_day(args):
+    if len(args) == 1 and Path(args[0]).is_dir():
+        return Path(args[0]).resolve()
+    if len(args) != 2:
+        die(__doc__)
+    year, day = args
+    hits = sorted((ROOT / year).glob(f"day{int(day):02d}*"))
+    if not hits:
+        die(f"no {year}/day{int(day):02d}* folder, make one with: ./aoc new {year} {day}")
+    return hits[0]
+
+def fetch(url):
+    headers = {"User-Agent": os.environ.get("AOC_UA", "aoc-runner")}
+    if os.environ.get("AOC_SESSION"):
+        headers["Cookie"] = f"session={os.environ['AOC_SESSION']}"
+    return urllib.request.urlopen(urllib.request.Request(url, headers=headers)).read()
+
+def pull(year):
+    for day in range(1, 26):
+        try:
+            page = fetch(f"https://adventofcode.com/{year}/day/{day}").decode()
+        except urllib.error.HTTPError:
+            break  # 404 = not released yet
+        title = html.unescape(re.search(r"--- Day \d+: (.*?) ---", page).group(1))
+        d = new(year, str(day), title)
+        ex = d / "example.txt"
+        code = re.search(r"<pre><code>(.*?)</code></pre>", page, re.S)
+        if code and not ex.stat().st_size:
+            # ponytail: first code block is usually the example, double-check against the puzzle text
+            ex.write_text(html.unescape(re.sub(r"<.*?>", "", code.group(1))))
+
+def new(year, day, title=""):
+    d = ROOT / year / (f"day{int(day):02d}" + (f"-{slugify(title)}" if title else ""))
+    d.mkdir(parents=True, exist_ok=True)
+    main = d / "main.cpp"
+    if not main.exists():
+        main.write_text(TEMPLATE)
+    (d / "example.txt").touch()
+    inp = d / "input.txt"
+    got_input = ""
+    if os.environ.get("AOC_SESSION") and not (inp.exists() and inp.stat().st_size):
+        try:
+            inp.write_bytes(fetch(f"https://adventofcode.com/{year}/day/{int(day)}/input"))
+            got_input = dim(" + input.txt")
+        except Exception as e:
+            got_input = red(f"  input fetch failed ({e}), not out yet or session expired")
+    print(f"{green('✓')} {d.relative_to(ROOT)}{got_input}")
+    return d
+
+def compile_(d):
+    src = d / "main.cpp"
+    if not src.exists():
+        die(f"no main.cpp in {d}")
+    out = ROOT / "build" / f"{d.parent.name}-{d.name}"
+    out.parent.mkdir(exist_ok=True)
+    t = time.perf_counter()
+    r = subprocess.run(["c++", "-std=c++20", "-O2", "-g", "-Wall", f"-I{ROOT/'include'}", str(src), "-o", str(out)],
+                       capture_output=True, text=True)
+    if r.stderr:
+        print(r.stderr.rstrip())
+    if r.returncode:
+        die("✗ compile failed")
+    print(dim(f"  compiled in {time.perf_counter() - t:.1f}s"))
+    return out
+
+def execute(binary, cwd):
+    t = time.perf_counter()
+    r = subprocess.run([str(binary)], cwd=cwd, capture_output=True, text=True)
+    ms = (time.perf_counter() - t) * 1000
+    for line in r.stdout.splitlines():
+        print(f"  {bold(line)}")
+    if r.stderr:
+        print(dim(r.stderr.rstrip()))
+    print(dim(f"  {ms:.0f} ms"))
+    if r.returncode:
+        die(f"✗ exited with code {r.returncode}")
+    return r.stdout
+
+def run(d):
+    if not (d / "input.txt").exists():
+        die(f"missing {d.relative_to(ROOT)}/input.txt")
+    print(cyan(f"▸ {d.parent.name} {d.name}") + dim("  input"))
+    execute(compile_(d), d)
+
+def test(d):
+    ex = d / "example.txt"
+    if not (ex.exists() and ex.stat().st_size):
+        die(f"paste the example into {d.relative_to(ROOT)}/example.txt")
+    print(cyan(f"▸ {d.parent.name} {d.name}") + dim("  example"))
+    binary = compile_(d)
+    # solutions read "input.txt" from cwd, so run in a sandbox where input.txt is the example
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "input.txt").symlink_to(ex)
+        got = execute(binary, tmp).splitlines()
+    exp_file = d / "example.out"
+    if not exp_file.exists():
+        print(dim("  (add expected answers to example.out, one per line, to auto-check)"))
+        return
+    want = exp_file.read_text().splitlines()
+    ok = True
+    for i, w in enumerate(want):
+        g = got[i] if i < len(got) else "<nothing>"
+        if g.strip() == w.strip():
+            print(green(f"  ✓ line {i+1}: {w}"))
+        else:
+            ok = False
+            print(red(f"  ✗ line {i+1}: got {g!r}, want {w!r}"))
+    print(green(bold("PASS")) if ok else red(bold("FAIL")))
+    sys.exit(0 if ok else 1)
+
+if __name__ == "__main__":
+    cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
+    if cmd == "pull" and len(args) == 1:
+        pull(args[0])
+    elif cmd == "new" and len(args) >= 2:
+        new(*args[:2], " ".join(args[2:]))
+    elif cmd in ("run", "test"):
+        (run if cmd == "run" else test)(find_day(args))
+    else:
+        die(__doc__)
