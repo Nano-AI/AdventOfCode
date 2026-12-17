@@ -29,7 +29,7 @@ static int distance_to(char at, char to) {
 
 ll part_1(vector<string> &lines) {
   ll dist = 0;
-  char prev = 'a';
+  char prev = 'r';
   for (char c : lines[0]) {
     dist += distance_to(prev, c);
     prev = c;
@@ -38,6 +38,32 @@ ll part_1(vector<string> &lines) {
 }
 
 ll part_2(vector<string> &lines) {
+  const string seq = "roygbv";
+  vector<int> counts(6, 0);
+  int total = 0;
+  string &program = lines[0];
+
+  for (char c : program) {
+    ++counts[get_position(c)];
+    ++total;
+  }
+
+  string path = "";
+  char at = 'r';
+  int dist = 0;
+  while (total > 0) {
+    int target = get_position(at);
+    while (counts[target] == 0) {
+      target = (target + 5) % 6;
+    }
+    path += seq[target];
+    dist += distance_to(at, seq[target]);
+    at = seq[target];
+    --counts[target];
+    --total;
+  }
+
+  return dist;
 }
 
 int main() {
@@ -45,7 +71,7 @@ int main() {
   vector<string> lines;
   for (string s; getline(in, s);) lines.push_back(s);
 
-  ll p1 = part_1(lines), p2 = 0;
+  ll p1 = part_1(lines), p2 = part_2(lines);
 
   cout << p1 << "\n" << p2 << "\n";
 }
