@@ -1,0 +1,12 @@
+{"1":{"tags":["counting","hashing","sorting"],"difficulty":"easy"},
+"2":{"tags":["simulation","math","optimisation","parsing"],"difficulty":"easy"},
+"3":{"tags":["grid","geometry","counting","brute-force"],"difficulty":"medium"},
+"4":{"tags":["strings","brute-force","puzzle-logic"],"difficulty":"medium"},
+"5":{"tags":["interpreter","search","brute-force","math"],"difficulty":"easy"},
+"6":{"tags":["parsing","graph","grid","puzzle-logic"],"difficulty":"medium"},
+"7":{"tags":["parsing","graph","geometry","recursion"],"difficulty":"easy"},
+"8":{"tags":["strings","simulation","math"],"difficulty":"medium"},
+"9":{"tags":["grid","puzzle-logic","simulation","math"],"difficulty":"medium"},
+"10":{"tags":["grid","shortest-path","bfs","optimisation"],"difficulty":"hard"},
+"11":{"tags":["interpreter","simulation","math"],"difficulty":"easy"},
+"12":{"tags":["grid","recursion","shortest-path","math"],"difficulty":"hard"}}

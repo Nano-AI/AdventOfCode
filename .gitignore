@@ -16,3 +16,8 @@ __pycache__/
 .vscode/
 .claude/settings.local.json
 .idea/
+
+# offline puzzle pages + calendar (AoC asks not to publish puzzle text)
+puzzle.html
+index.html
+pending.json

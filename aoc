@@ -5,11 +5,22 @@
   ./aoc new  <year> <day> [title]   scaffold YEAR/dayNN-title/ (fetches input if AOC_SESSION is set)
   ./aoc run  <year> <day> | <dir>   compile + run on input.txt
   ./aoc test <year> <day> | <dir>   compile + run on example.txt, check against example.out if present
+  ./aoc submit <year> <day> | <dir> [part] [answer]
+                                    run on input.txt and submit output line <part> (or <answer>) to the site;
+                                    part defaults to the next unsolved one. Offline -> queued in <year>/pending.json
+  ./aoc flush <year>                submit everything queued while offline
+  ./aoc offline | online            switch offline mode: never touch the network, submit only queues
+  ./aoc stars <year>                sync your stars from the site (and save part 2 text for solved days)
+  ./aoc index <year>                rebuild <year>/index.html (offline calendar with ★ and ✓)
+
+Session cookie: $AOC_SESSION, or the file ~/.config/aoc/session.
 """
-import html, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import html, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+SESSION_FILE = Path.home() / ".config" / "aoc" / "session"
+OFFLINE = SESSION_FILE.with_name("offline")  # exists = offline mode
 TEMPLATE = """#include <bits/stdc++.h>
 using namespace std;
 using ll = long long;
@@ -46,11 +57,228 @@ def find_day(args):
         die(f"no {year}/day{int(day):02d}* folder, make one with: ./aoc new {year} {day}")
     return hits[0]
 
-def fetch(url):
-    headers = {"User-Agent": os.environ.get("AOC_UA", "aoc-runner")}
+def session():
     if os.environ.get("AOC_SESSION"):
-        headers["Cookie"] = f"session={os.environ['AOC_SESSION']}"
-    return urllib.request.urlopen(urllib.request.Request(url, headers=headers)).read()
+        return os.environ["AOC_SESSION"].strip()
+    return SESSION_FILE.read_text().strip() if SESSION_FILE.exists() else ""
+
+def fetch(url, data=None):
+    if OFFLINE.exists():
+        raise urllib.error.URLError("offline mode is on, turn it off with ./aoc online")
+    headers = {"User-Agent": os.environ.get("AOC_UA", "aoc-runner")}
+    if session():
+        headers["Cookie"] = f"session={session()}"
+    body = urllib.parse.urlencode(data).encode() if data else None
+    return urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=20).read()
+
+def day_num(d):
+    return int(re.match(r"day(\d+)", d.name).group(1))
+
+def day_dir(year, day):
+    hits = sorted((ROOT / str(year)).glob(f"day{int(day):02d}*"))
+    return hits[0] if hits else None
+
+# ---- stars + offline calendar ------------------------------------------------------------------
+
+def load_json(p, default):
+    return json.loads(p.read_text()) if p.exists() else default
+
+def load_stars(year):
+    return {int(k): v for k, v in load_json(ROOT / year / "stars.json", {}).items()}
+
+def save_stars(year, stars):
+    (ROOT / year / "stars.json").write_text(json.dumps({str(k): v for k, v in sorted(stars.items())}, indent=1) + "\n")
+    index(year)
+
+CSS = ("body{background:#0f0f23;color:#ccc;font:16px/1.4 'Source Code Pro',Menlo,monospace;max-width:52em;margin:2em auto;padding:0 1em}"
+       "a{color:#009900;text-decoration:none}a:hover{color:#99ff99}h1,h2{color:#fff;font-size:1em}"
+       "em{color:#fff;font-style:normal;text-shadow:0 0 5px #fff}code{background:#10101a;border:1px solid #333;padding:0 2px}"
+       "pre{background:#10101a;border:1px solid #333;padding:.5em;overflow-x:auto}pre code{border:0;padding:0}"
+       ".star{color:#ffff66;text-shadow:0 0 5px #ffff66}.silver{color:#9999cc}.dim{color:#333340}.ok{color:#00cc00}"
+       ".pending{color:#cc8800}li{list-style:none;margin:.2em 0}ul{padding:0}")
+
+def stars_html(n):
+    return "".join('<span class="star">*</span>' if i < n else '<span class="dim">*</span>' for i in range(2))
+
+def save_puzzle(d, page):
+    """Keep the puzzle text (both parts once unlocked) + your answers as an offline page next to main.cpp."""
+    arts = re.findall(r'<article class="day-desc">.*?</article>', page, re.S)
+    if not arts:
+        return
+    answers = re.findall(r"<p>Your puzzle answer was.*?</p>", page, re.S)
+    body = "\n".join(arts + answers)
+    body = re.sub(r"(?is)<script.*?</script>", "", body)
+    year, day = d.parent.name, day_num(d)
+    prev, nxt = day_dir(year, day - 1), day_dir(year, day + 1)
+    nav = (f'<p><a href="../index.html">[calendar]</a> '
+           + (f'<a href="../{prev.name}/puzzle.html">[&larr; day {day-1}]</a> ' if prev else "")
+           + (f'<a href="../{nxt.name}/puzzle.html">[day {day+1} &rarr;]</a>' if nxt else "") + "</p>")
+    (d / "puzzle.html").write_text(f"<!DOCTYPE html><meta charset=utf-8><title>{year} day {day}</title>"
+                                   f"<style>{CSS}</style>{nav}{body}{nav}\n")
+
+def title_of(d):
+    p = d / "puzzle.html"
+    m = p.exists() and re.search(r"--- Day \d+: (.*?) ---", p.read_text())
+    return html.unescape(m.group(1)) if m else d.name.split("-", 1)[-1].replace("-", " ").title()
+
+TAG_CSS = (".tag{display:inline-block;border:1px solid #333;color:#9999cc;padding:0 .4em;margin:0 .15em;"
+           "font-size:.8em;cursor:pointer}.tag.on{border-color:#00cc00;color:#00cc00}"
+           ".easy{color:#5c5}.medium{color:#cc8}.hard{color:#c66}#tags{margin:1em 0}")
+# click a tag to show only days with it; click again to clear
+TAG_JS = ("<script>let on=null;document.addEventListener('click',e=>{const t=e.target.dataset.t;if(!t)return;"
+          "on=on===t?null:t;document.querySelectorAll('.tag').forEach(x=>x.classList.toggle('on',x.dataset.t===on));"
+          "document.querySelectorAll('li[data-tags]').forEach(li=>li.hidden=on&&!li.dataset.tags.split(' ').includes(on))})"
+          "</script>")
+
+def index(year):
+    stars, pending = load_stars(year), load_json(ROOT / year / "pending.json", [])
+    tags = load_json(ROOT / year / "tags.json", {})  # {"1": {"tags": [...], "difficulty": "easy"}}
+    rows, all_tags = [], set()
+    for d in sorted((ROOT / year).glob("day[0-9]*")):
+        n, day = stars.get(day_num(d), 0), day_num(d)
+        tag = ' <span class="ok">&#10003;</span>' if n == 2 else ""
+        if any(p["day"] == day for p in pending):
+            tag += ' <span class="pending">(answer queued)</span>'
+        t = tags.get(str(day), {})
+        all_tags.update(t.get("tags", []))
+        chips = "".join(f'<span class="tag" data-t="{x}">{x}</span>' for x in t.get("tags", []))
+        diff = f' <span class="{t["difficulty"]}">{t["difficulty"]}</span>' if t.get("difficulty") else ""
+        link = f'<a href="{d.name}/puzzle.html">' if (d / "puzzle.html").exists() else "<a>"
+        rows.append(f'<li data-tags="{" ".join(t.get("tags", []))}">{stars_html(n)} {link}Day {day:>2}: '
+                    f"{html.escape(title_of(d))}</a>{tag}{diff} {chips}</li>")
+    total = sum(stars.values())
+    bar = ('<div id="tags">' + "".join(f'<span class="tag" data-t="{x}">{x}</span>' for x in sorted(all_tags))
+           + "</div>") if all_tags else ""
+    (ROOT / year / "index.html").write_text(
+        f"<!DOCTYPE html><meta charset=utf-8><title>Advent of Code {year}</title><style>{CSS}{TAG_CSS}</style>"
+        f"<h1>Advent of Code {year} <span class=star>{total}*</span></h1>{bar}<ul>{''.join(rows)}</ul>{TAG_JS}"
+        f'<p><a href="../index.html">[all years]</a></p>'
+        f'<p class=silver>./aoc submit {year} &lt;day&gt; &middot; ./aoc stars {year} to sync</p>\n')
+    root_index()
+
+def root_index():
+    """Top-level index.html: every year that has an offline calendar, newest first."""
+    rows = []
+    for cal in sorted(ROOT.glob("[0-9][0-9][0-9][0-9]/index.html"), reverse=True):
+        year = cal.parent.name
+        rows.append(f'<li><a href="{year}/index.html">Advent of Code {year}</a> '
+                    f'<span class="star">{sum(load_stars(year).values())}*</span></li>')
+    (ROOT / "index.html").write_text(f"<!DOCTYPE html><meta charset=utf-8><title>Advent of Code</title>"
+                                     f"<style>{CSS}</style><h1>Advent of Code</h1><ul>{''.join(rows)}</ul>\n")
+
+def sync_stars(year):
+    page = fetch(f"https://adventofcode.com/{year}").decode()
+    if 'class="user"' not in page and "[Log Out]" not in page:
+        die("not logged in: put your session cookie in ~/.config/aoc/session (see README)")
+    stars = {int(d): 2 if n == "two stars" else 1
+             for d, n in re.findall(r'aria-label="Day (\d+), (one star|two stars)"', page)}
+    for day in stars:  # solved days: grab part 2 text + your answers
+        if (d := day_dir(year, day)):
+            save_puzzle(d, fetch(f"https://adventofcode.com/{year}/day/{day}").decode())
+            time.sleep(1)
+    save_stars(year, stars)
+    print(green(f"✓ {sum(stars.values())} stars synced") + dim(f"  → {year}/index.html"))
+
+# ---- submitting -------------------------------------------------------------------------------
+
+def post_answer(year, day, part, answer):
+    """Returns the site's message, or None if it wasn't judged (offline / not logged in), so callers keep it queued."""
+    if OFFLINE.exists():
+        print(dim("  offline mode (./aoc online to turn off)"))
+        return None
+    if not session():
+        print(red("  no session cookie: put it in ~/.config/aoc/session (see README)"))
+        return None
+    try:
+        page = fetch(f"https://adventofcode.com/{year}/day/{day}/answer", {"level": part, "answer": answer}).decode()
+    except urllib.error.URLError as e:
+        if isinstance(e, urllib.error.HTTPError) and e.code in (400, 401, 403, 500):
+            die(f"site said {e.code}: session cookie missing or expired")
+        return None
+    m = re.search(r"<article>(.*?)</article>", page, re.S)
+    if not m:
+        print(red("  no verdict from the site: session cookie is probably expired"))
+        return None
+    return html.unescape(re.sub(r"<.*?>", "", m.group(1))).strip()
+
+def handle_reply(year, day, part, msg):
+    """Prints the site's reply; returns True if this star is now done."""
+    if msg.startswith("That's the right answer"):
+        stars = load_stars(year)
+        stars[day] = max(stars.get(day, 0), part)
+        save_stars(year, stars)
+        print(green(bold(f"  ★ day {day} part {part} correct!")) + dim(f"  {sum(stars.values())} stars"))
+        if (d := day_dir(year, day)):
+            save_puzzle(d, fetch(f"https://adventofcode.com/{year}/day/{day}").decode())
+            if part == 1:
+                print(cyan("  part 2 unlocked, saved to puzzle.html"))
+        return True
+    if "already complete it" in msg:
+        print(dim("  already solved on the site, syncing stars"))
+        sync_stars(year)
+        return True
+    print((red if "not the right answer" in msg else cyan)("  " + re.sub(r"\s*\[Return to.*", "", msg)))
+    return False
+
+def submit(args):
+    if args and Path(args[0]).is_dir() and Path(args[0]).resolve().name.startswith("day"):
+        d, rest = Path(args[0]).resolve(), args[1:]
+    else:
+        d, rest = find_day(args[:2]), args[2:]
+    year, day = d.parent.name, day_num(d)
+    done = load_stars(year).get(day, 0)
+    part = int(rest[0]) if rest else min(done + 1, 2)
+    if done >= part:
+        die(f"day {day} part {part} is already ★")
+    if len(rest) > 1:
+        answer = rest[1]
+    else:
+        if not (d / "input.txt").exists():
+            die(f"missing {d.relative_to(ROOT)}/input.txt")
+        print(cyan(f"▸ {year} {d.name}") + dim("  input"))
+        out = [l.strip() for l in execute(compile_(d), d).splitlines() if l.strip()]
+        if len(out) < part:
+            die(f"program printed {len(out)} line(s), need line {part} for part {part}")
+        answer = out[part - 1]
+    if answer in ("", "0"):
+        die(f"refusing to submit {answer!r}, looks like an unfinished part")
+    if sys.stdin.isatty() and input(f"submit {bold(answer)} for {year} day {day} part {part}? [Y/n] ").strip().lower() == "n":
+        return
+    msg = post_answer(year, day, part, answer)
+    if msg is None:
+        pend = [p for p in load_json(ROOT / year / "pending.json", []) if (p["day"], p["part"]) != (day, part)]
+        pend.append({"day": day, "part": part, "answer": answer})
+        (ROOT / year / "pending.json").write_text(json.dumps(pend, indent=1) + "\n")
+        index(year)
+        print(cyan(f"  not sent: queued, send it later with ./aoc flush {year}"))
+        return
+    handle_reply(year, day, part, msg)
+
+def flush(year):
+    path = ROOT / year / "pending.json"
+    left = []
+    for p in load_json(path, []):
+        print(cyan(f"▸ day {p['day']} part {p['part']}: {p['answer']}"))
+        msg = post_answer(year, p["day"], p["part"], p["answer"])
+        if msg is None:
+            left.append(p)
+            print(dim("  not sent, still queued"))
+            continue
+        handle_reply(year, p["day"], p["part"], msg)
+        time.sleep(1)
+    path.write_text(json.dumps(left, indent=1) + "\n") if left else path.unlink(missing_ok=True)
+    index(year)
+
+def set_offline(on):
+    if on:
+        OFFLINE.parent.mkdir(parents=True, exist_ok=True)
+        OFFLINE.touch()
+        print(cyan("offline mode on") + dim("  submit will queue answers"))
+        return
+    OFFLINE.unlink(missing_ok=True)
+    print(green("offline mode off"))
+    for p in sorted(ROOT.glob("[0-9][0-9][0-9][0-9]/pending.json")):
+        print(f"  {len(load_json(p, []))} queued, send with ./aoc flush {p.parent.name}")
 
 def pull(year):
     for day in range(1, 26):
@@ -65,6 +293,8 @@ def pull(year):
         if code and not ex.stat().st_size:
             # ponytail: first code block is usually the example, double-check against the puzzle text
             ex.write_text(html.unescape(re.sub(r"<.*?>", "", code.group(1))))
+        save_puzzle(d, page)
+    index(year)
 
 def new(year, day, title=""):
     d = ROOT / year / (f"day{int(day):02d}" + (f"-{slugify(title)}" if title else ""))
@@ -75,7 +305,7 @@ def new(year, day, title=""):
     (d / "example.txt").touch()
     inp = d / "input.txt"
     got_input = ""
-    if os.environ.get("AOC_SESSION") and not (inp.exists() and inp.stat().st_size):
+    if session() and not (inp.exists() and inp.stat().st_size):
         try:
             inp.write_bytes(fetch(f"https://adventofcode.com/{year}/day/{int(day)}/input"))
             got_input = dim(" + input.txt")
@@ -91,7 +321,7 @@ def compile_(d):
     out = ROOT / "build" / f"{d.parent.name}-{d.name}"
     out.parent.mkdir(exist_ok=True)
     t = time.perf_counter()
-    r = subprocess.run(["c++", "-std=c++20", "-O2", "-g", "-Wall", f"-I{ROOT/'include'}", str(src), "-o", str(out)],
+    r = subprocess.run(["c++", "-std=c++20", "-O2", "-g", "-Wall", f"-I{ROOT/'include'}", "-I/opt/homebrew/include", str(src), "-o", str(out)],
                        capture_output=True, text=True)
     if r.stderr:
         print(r.stderr.rstrip())
@@ -120,38 +350,53 @@ def run(d):
     execute(compile_(d), d)
 
 def test(d):
-    ex = d / "example.txt"
-    if not (ex.exists() and ex.stat().st_size):
+    # example.txt, plus any exampleN.txt that has an exampleN.out (puzzles with several small examples)
+    exs = [d / "example.txt"] + sorted((e for e in d.glob("example[0-9]*.txt") if e.with_suffix(".out").exists()),
+                                       key=lambda e: int(re.search(r"\d+", e.stem).group()))
+    exs = [e for e in exs if e.exists() and e.stat().st_size]
+    if not exs:
         die(f"paste the example into {d.relative_to(ROOT)}/example.txt")
-    print(cyan(f"▸ {d.parent.name} {d.name}") + dim("  example"))
     binary = compile_(d)
-    # solutions read "input.txt" from cwd, so run in a sandbox where input.txt is the example
-    with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "input.txt").symlink_to(ex)
-        got = execute(binary, tmp).splitlines()
-    exp_file = d / "example.out"
-    if not exp_file.exists():
-        print(dim("  (add expected answers to example.out, one per line, to auto-check)"))
-        return
-    want = exp_file.read_text().splitlines()
     ok = True
-    for i, w in enumerate(want):
-        g = got[i] if i < len(got) else "<nothing>"
-        if g.strip() == w.strip():
-            print(green(f"  ✓ line {i+1}: {w}"))
-        else:
-            ok = False
-            print(red(f"  ✗ line {i+1}: got {g!r}, want {w!r}"))
+    for ex in exs:
+        print(cyan(f"▸ {d.parent.name} {d.name}") + dim(f"  {ex.name}"))
+        # solutions read "input.txt" from cwd, so run in a sandbox where input.txt is the example
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "input.txt").symlink_to(ex)
+            got = execute(binary, tmp).splitlines()
+        exp_file = ex.with_suffix(".out")
+        if not exp_file.exists():
+            print(dim("  (add expected answers to example.out, one per line, to auto-check)"))
+            continue
+        for i, w in enumerate(exp_file.read_text().splitlines()):
+            g = got[i] if i < len(got) else "<nothing>"
+            if g.strip() == w.strip():
+                print(green(f"  ✓ line {i+1}: {w}"))
+            else:
+                ok = False
+                print(red(f"  ✗ line {i+1}: got {g!r}, want {w!r}"))
     print(green(bold("PASS")) if ok else red(bold("FAIL")))
     sys.exit(0 if ok else 1)
 
 if __name__ == "__main__":
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
     if cmd == "pull" and len(args) == 1:
-        pull(args[0])
+        try:
+            pull(args[0])
+        except urllib.error.URLError as e:
+            die(f"can't reach the site: {e.reason}")
     elif cmd == "new" and len(args) >= 2:
         new(*args[:2], " ".join(args[2:]))
     elif cmd in ("run", "test"):
         (run if cmd == "run" else test)(find_day(args))
+    elif cmd == "submit" and args:
+        submit(args)
+    elif cmd in ("flush", "stars", "index") and len(args) == 1:
+        try:
+            {"flush": flush, "stars": sync_stars, "index": index}[cmd](args[0])
+        except urllib.error.URLError as e:
+            die(f"can't reach the site: {e.reason}")
+    elif cmd in ("offline", "online") and not args:
+        set_offline(cmd == "offline")
     else:
         die(__doc__)
