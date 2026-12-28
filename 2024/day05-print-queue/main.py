@@ -1,6 +1,6 @@
 import math
 
-f = open("2024/Day 5 - Print Queue/input.txt")
+f = open("input.txt")
 i = f.read()
 f.close()
 

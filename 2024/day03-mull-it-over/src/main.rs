@@ -37,7 +37,7 @@ fn part_2(input: &str) -> i32 {
 }
 
 fn main() {
-    let file_path = "test.txt";
+    let file_path = "input.txt";
     let input = fs::read_to_string(file_path).expect(format!("Can't read file {}", file_path).as_str());
     println!("Part 1: {}", part_1(input.as_str()));
     println!("Part 2: {}", part_2(input.as_str()));

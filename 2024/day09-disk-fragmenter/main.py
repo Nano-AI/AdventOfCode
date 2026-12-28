@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-file = open('./2024/Day 9 - Disk Fragmenter/input.txt', 'r')
+file = open('input.txt', 'r')
 input = file.read()
 file.close()
 

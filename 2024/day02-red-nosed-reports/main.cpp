@@ -90,7 +90,7 @@ int part_2(string fileName) {
 
 int main() {
     string file = "input.txt";
-    // cout << part_1(file) << endl;
+    cout << part_1(file) << endl;
     cout << part_2(file) << endl;
     return 0;
 }

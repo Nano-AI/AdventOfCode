@@ -31,18 +31,17 @@ pair<vector<vector<char>>, pair<int, int>> get_input(string filename) {
 
 int part_1(pair<vector<vector<char>>, pair<int, int>> input) {
   int count = 0;
-  int x = input.second.first;
-  int y = input.second.second; 
+  int x = 0;
+  int y = input.second.first;  // row of 'S'
   vector<vector<char>> board = input.first;
-  cout << x << " " << y << endl;
-  while (y < board.size()) {
+  while (y + 1 < board.size()) {
     y++;
     x = 0;
     while (x < board[y].size()) {
       if (board[y - 1][x] == 'S' || board[y - 1][x] == '|') {
         bool split = false;
         if (board[y][x] == '^') {
-          if (x < board.size() - 1 && board[y][x + 1] == '.') {
+          if (x < board[y].size() - 1 && board[y][x + 1] == '.') {
             board[y][x + 1] = '|';
             split = true;
           }
@@ -125,12 +124,13 @@ int main() {
   // Size: Height x Width
   memo.assign(board.size(), vector<ull>(board[0].size(), -1));
 
-  cout << "Starting at: " << start.second << ", " << start.first << endl;
+  int p1 = part_1(input_data);
 
   // Start recursion
   // Note: We pass the board, and the current X, Y.
   ull p2 = solve_part_2(board, start.second, start.first);
 
+  cout << "Part 1: " << p1 << endl;
   cout << "Part 2: " << p2 << endl;
 
   return 0;
