@@ -1,53 +1,31 @@
 # Advent of Code
 
-My solutions to [Advent of Code](https://adventofcode.com/). I did get help from the internet, but most of it is mine.
+My solutions to [Advent of Code](https://adventofcode.com/), one folder per puzzle. I had outside help on some of the harder puzzles.
 
-## Layout
+| Year | Days in repo | Languages |
+|------|--------------|-----------|
+| 2026 | 1-8 | C++ |
+| 2025 | 1-8 | C++ (days 2-8), Java (day 1) |
+| 2024 | 1-11 | Rust (days 3, 4, 7, 8, 10, 11), Python (days 5, 6, 9), C++ (days 1, 2) |
 
-```
-<year>/dayNN-<title>/   one folder per puzzle (main.cpp, solution.py, Cargo project, ...)
-include/bits/stdc++.h   so `#include <bits/stdc++.h>` works with clang on macOS
-aoc                     C++ runner (below)
-```
+## Worth a look
 
-Puzzle inputs and examples (`*.txt`) are git-ignored, since AoC asks people not to publish them.
+- `2026/day08-word-pass/main.cpp`: part 2 reads characters near position 10^14 of a string that grows by appending a reversed slice of itself each step. Instead of building it, it inverts the length formula with the quadratic formula to find which step wrote an index, maps the index back to its source, and repeats until it lands in the seed.
+- `2026/day07-lava-flows/main.cpp`: each line places a named point absolutely, as an offset from another point, or as the midpoint of two others. Part 1 resolves them recursively; part 2 turns each line into a linear expression and substitutes known variables until the target is a constant.
+- `2026/day06-obscured-airfield/main.cpp`: recovers grid coordinates from an adjacency list alone. BFS distances from two adjacent corners give each node's row and column, and two reference nodes fix the reflection and rotation.
+- `2025/day08-playground/main.cpp`: sorts every pairwise distance between 3D points and merges them in that order with a union-find (union by size, path compression), as in Kruskal's algorithm.
+- `2025/day05-cafeteria/main.cpp`: sorts and merges overlapping ranges, then binary-searches the merged ranges for each ID.
 
-## Running C++ solutions
+## Running
 
-```sh
-./aoc pull 2026            # make a folder for every released day: main.cpp template + example.txt
-./aoc new  2026 13 "Title" # make one day's folder by hand
-./aoc test 2026 3          # compile, run on example.txt, check against example.out
-./aoc run  2026 3          # compile, run on input.txt
-```
-
-- Solutions read `input.txt` from their own folder. `test` swaps the example in, so code never has to change between the two.
-- Put expected example answers in `example.out`, one line per line of output, to get ✓/✗ per line.
-- `export AOC_SESSION=<session cookie from adventofcode.com>` and `pull`/`new` also download `input.txt`.
-- In Zed: open a day's `main.cpp` → `task: spawn` → **aoc: test** / **aoc: run**. clangd picks up `compile_flags.txt`.
-
-## Boost
-
-Installed with `brew install boost` (headers in `/opt/homebrew/include`). `./aoc`, `compile_flags.txt` (clangd) and
-the Neovim config all pass `-I/opt/homebrew/include`, so `#include <boost/...>` just works. Most of Boost is
-header-only; the few compiled parts (regex, program_options, ...) also need `-L/opt/homebrew/lib -lboost_<name>`.
-Useful for AoC: `boost/functional/hash.hpp` (`hash_combine` for pair/tuple keys), `boost/algorithm/string.hpp`
-(`split`, `trim`), `boost/multi_array.hpp`, `boost/graph/*` (Dijkstra, components), `boost/multiprecision/cpp_int.hpp`
-(big integers).
-
-## Stars, submitting, offline calendar
+C++ solutions read `input.txt` from their own folder and are built with the `aoc` script (Python 3, compiles with `c++ -std=c++20`):
 
 ```sh
-./aoc submit 2026 4          # run on input.txt, submit output line 1 (line 2 once part 1 is ★), asks Y/n
-./aoc submit 2026 4 2 12345  # submit a specific answer for part 2
-./aoc flush 2026             # send answers queued while offline
-./aoc offline                # offline mode: submit only queues, nothing touches the network
-./aoc online                 # back to normal, shows what is queued
-./aoc stars 2026             # sync ★ from the site, save part 2 text into puzzle.html
-open 2026/index.html         # offline calendar: ★ per part, ✓ when a day is done
+./aoc run  2026 8   # compile and run on input.txt
+./aoc test 2026 8   # run on example.txt, check against example.out if present
+./aoc               # list the other commands (scaffold, submit, stars)
 ```
 
-- Each day keeps `puzzle.html` (both parts once unlocked, plus your answers) for reading offline.
-- Stars live in `<year>/stars.json`. A right answer updates it, fetches part 2 and rebuilds `index.html`.
-- Session cookie: `$AOC_SESSION` or `~/.config/aoc/session`. In the browser, open DevTools → Application → Cookies → adventofcode.com, copy the `session` value, then
-  `mkdir -p ~/.config/aoc && pbpaste > ~/.config/aoc/session && chmod 600 ~/.config/aoc/session`.
+`include/bits/stdc++.h` makes `#include <bits/stdc++.h>` work with clang on macOS. Downloading inputs and submitting need the adventofcode.com session cookie in `$AOC_SESSION` or `~/.config/aoc/session`. The Rust, Python and Java solutions are standalone and not handled by the script.
+
+Puzzle inputs, examples and puzzle text are not committed, because Advent of Code asks people not to share them. To run a solution, put your own input in its folder as `input.txt`.
