@@ -40,7 +40,8 @@ static Trace get_trace(char c) {
 static char get_char(const Trace &t) {
   for (char c : string("|-F7LJ")) {
     Trace k = get_trace(c);
-    if (k.top == t.top && k.right == t.right && k.bottom == t.bottom && k.left == t.left)
+    if (k.top == t.top && k.right == t.right && k.bottom == t.bottom &&
+        k.left == t.left)
       return c;
   }
   return '.';
@@ -60,7 +61,8 @@ static bool pick_known(Status &a, Status &b) {
 }
 
 static size_t get_status_count(const Trace &t, const Status val) {
-  return (t.bottom == val) + (t.left == val) + (t.right == val) + (t.top == val);
+  return (t.bottom == val) + (t.left == val) + (t.right == val) +
+         (t.top == val);
 }
 
 static bool fill_unknown_status(Trace &at, Status status) {
@@ -86,32 +88,36 @@ static bool fill_unknown_status(Trace &at, Status status) {
 
 static ll get_baseline_time(char c) {
   switch (c) {
-    case '|':
-      return 2;
-    case '-':
-      return 3;
-    case 'F':
-      return 5;
-    case '7':
-      return 7;
-    case 'L':
-      return 11;
-    case 'J':
-      return 13;
-    default:
-      break;
+  case '|':
+    return 2;
+  case '-':
+    return 3;
+  case 'F':
+    return 5;
+  case '7':
+    return 7;
+  case 'L':
+    return 11;
+  case 'J':
+    return 13;
+  default:
+    break;
   }
   return 0;
 }
 
-ll part_1(const vector<string> &lines) {
+ll solve(const vector<string> &lines, bool loop_rule) {
   size_t m = lines.size(), n = lines[0].size();
   vector<vector<Trace>> board(m, vector<Trace>(n));
 
+  size_t total_traces = m * n;
   // setup board
   for (size_t i{0}; i < m; ++i) {
     for (size_t j{0}; j < n; ++j) {
       board[i][j] = get_trace(lines[i][j]);
+      if (lines[i][j] == '#') {
+        --total_traces;
+      }
     }
   }
 
@@ -153,6 +159,66 @@ ll part_1(const vector<string> &lines) {
     return false;
   };
 
+  auto walk = [&](size_t r, size_t c) -> tuple<size_t, size_t, size_t> {
+    size_t len = 1;
+    char came_from = ' ';
+
+    while (true) {
+      Trace &at = board[r][c];
+
+      if (at.top == Status::Yes && came_from != 'T') {
+        --r;
+        came_from = 'B';
+      } else if (at.right == Status::Yes && came_from != 'R') {
+        ++c;
+        came_from = 'L';
+      } else if (at.bottom == Status::Yes && came_from != 'B') {
+        ++r;
+        came_from = 'T';
+      } else if (at.left == Status::Yes && came_from != 'L') {
+        --c;
+        came_from = 'R';
+      } else {
+        return {r, c, len}; // no way forward, so this is the other end
+      }
+      ++len;
+    }
+  };
+
+  auto forbid_early_loops = [&]() -> bool {
+    bool updated = false;
+    for (size_t i{0}; i < m; ++i) {
+      for (size_t j{0}; j < n; ++j) {
+        Trace &at = board[i][j];
+        // if 2, then we are certain which ones to go down
+        // if 0, then we have no idea
+        if (get_status_count(at, Status::Yes) != 1)
+          continue;
+
+        auto [r, c, len] = walk(i, j);
+        if (len == total_traces)
+          continue;
+
+        auto forbid = [&](Status &side) {
+          if (side == Status::Unknown) {
+            side = Status::No;
+            updated = true;
+          }
+        };
+
+        if (r == i && c == j + 1)
+          forbid(at.right);
+        if (r == i && c + 1 == j)
+          forbid(at.left);
+        if (c == j && r == i + 1)
+          forbid(at.bottom);
+        if (c == j && r + 1 == i)
+          forbid(at.top);
+      }
+    }
+    return updated;
+  };
+
   // set corners + edges
   for (size_t i{0}; i < m; ++i) {
     board[i][0].left = Status::No;
@@ -172,15 +238,23 @@ ll part_1(const vector<string> &lines) {
         changed |= current_finalize(i, j);
       }
     }
+
+    if (loop_rule && !changed) {
+      changed |= forbid_early_loops();
+    }
   }
 
   ll total = 0;
   for (size_t i{0}; i < m; ++i) {
     for (size_t j{0}; j < n; ++j) {
-      if (lines[i][j] == '#') continue;
+      if (lines[i][j] == '#')
+        continue;
       char at = get_char(board[i][j]);
-      if (at == '.') continue;
-      
+      if (at == '.') {
+        if (loop_rule) cerr << "unsolved: " << i << "," << j << "\n";
+        continue;
+      }
+
       ll baseline = get_baseline_time(at);
       ll pos_fac = 1 + i + 1'000 * j;
       total += baseline * pos_fac;
@@ -198,7 +272,7 @@ int main() {
   for (string s; getline(in, s);)
     lines.push_back(s);
 
-  ll p1 = part_1(lines), p2 = 0;
+  ll p1 = solve(lines, false), p2 = solve(lines, true);
 
   cout << p1 << "\n" << p2 << "\n";
 }
