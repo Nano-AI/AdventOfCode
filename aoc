@@ -5,6 +5,7 @@
   ./aoc new  <year> <day> [title]   scaffold YEAR/dayNN-title/ (fetches input if AOC_SESSION is set)
   ./aoc run  <year> <day> | <dir>   compile + run on input.txt
   ./aoc test <year> <day> | <dir>   compile + run on example.txt, check against example.out if present
+                                    run/test pass extra flags to the compiler: ./aoc run 2026 10 -O3 -march=native
   ./aoc submit <year> <day> | <dir> [part] [answer]
                                     run on input.txt and submit output line <part> (or <answer>) to the site;
                                     part defaults to the next unsolved one. Offline -> queued in <year>/pending.json
@@ -314,14 +315,14 @@ def new(year, day, title=""):
     print(f"{green('✓')} {d.relative_to(ROOT)}{got_input}")
     return d
 
-def compile_(d):
+def compile_(d, flags=()):
     src = d / "main.cpp"
     if not src.exists():
         die(f"no main.cpp in {d}")
     out = ROOT / "build" / f"{d.parent.name}-{d.name}"
     out.parent.mkdir(exist_ok=True)
     t = time.perf_counter()
-    r = subprocess.run(["c++", "-std=c++20", "-O2", "-g", "-Wall", f"-I{ROOT/'include'}", "-I/opt/homebrew/include", str(src), "-o", str(out)],
+    r = subprocess.run(["c++", "-std=c++20", "-O2", "-g", "-Wall", f"-I{ROOT/'include'}", "-I/opt/homebrew/include", *flags, str(src), "-o", str(out)],
                        capture_output=True, text=True)
     if r.stderr:
         print(r.stderr.rstrip())
@@ -343,20 +344,20 @@ def execute(binary, cwd):
         die(f"✗ exited with code {r.returncode}")
     return r.stdout
 
-def run(d):
+def run(d, flags=()):
     if not (d / "input.txt").exists():
         die(f"missing {d.relative_to(ROOT)}/input.txt")
     print(cyan(f"▸ {d.parent.name} {d.name}") + dim("  input"))
-    execute(compile_(d), d)
+    execute(compile_(d, flags), d)
 
-def test(d):
+def test(d, flags=()):
     # example.txt, plus any exampleN.txt that has an exampleN.out (puzzles with several small examples)
     exs = [d / "example.txt"] + sorted((e for e in d.glob("example[0-9]*.txt") if e.with_suffix(".out").exists()),
                                        key=lambda e: int(re.search(r"\d+", e.stem).group()))
     exs = [e for e in exs if e.exists() and e.stat().st_size]
     if not exs:
         die(f"paste the example into {d.relative_to(ROOT)}/example.txt")
-    binary = compile_(d)
+    binary = compile_(d, flags)
     ok = True
     for ex in exs:
         print(cyan(f"▸ {d.parent.name} {d.name}") + dim(f"  {ex.name}"))
@@ -388,7 +389,8 @@ if __name__ == "__main__":
     elif cmd == "new" and len(args) >= 2:
         new(*args[:2], " ".join(args[2:]))
     elif cmd in ("run", "test"):
-        (run if cmd == "run" else test)(find_day(args))
+        flags = [a for a in args if a.startswith("-")]
+        (run if cmd == "run" else test)(find_day([a for a in args if a not in flags]), flags)
     elif cmd == "submit" and args:
         submit(args)
     elif cmd in ("flush", "stars", "index") and len(args) == 1:

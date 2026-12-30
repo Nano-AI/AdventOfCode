@@ -22,6 +22,7 @@ C++ solutions read `input.txt` from their own folder and are built with the `aoc
 
 ```sh
 ./aoc run  2026 8   # compile and run on input.txt
+./aoc run  2026 8 -O3 -march=native   # extra flags go to the compiler
 ./aoc test 2026 8   # run on example.txt, check against example.out if present
 ./aoc               # list the other commands (scaffold, submit, stars)
 ```
